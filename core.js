@@ -6,7 +6,7 @@ const GEM_RATE_RUB = 10;     // Курс валюты: 1 ₽ = 10 💎
 const VIP_GEM_MULT = 2;      // Множитель гемов за игры для VIP (×2)
 const TOPUP_ENABLED = true;  // Вкладка доната «💎 Курс» открыта
 
-// Вставь сюда свою ссылку на оплату (CloudTips / DonationAlerts / Tribute / ЮMoney):
+// Вставь сюда свою основную ссылку из DonationAlerts (https://www.donationalerts.com/r/...):
 const DONATE_URL = 'https://www.donationalerts.com/r/broderie';
 
 const VIP_PLANS = [
@@ -26,11 +26,11 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
 }
 
 // ==================== СИСТЕМА ОБНОВЛЕНИЙ ====================
-const APP_VERSION = '2.9';
+const APP_VERSION = '3.0';
 const CHANGELOG = [
+    '⚡ Автоматический донат: кристаллы и VIP зачисляются сами через 5 секунд после оплаты без подтверждений',
     '♟️ Шахматы: игра против бота (3 уровня), на двоих и пошаговые онлайн-партии в Дуэлях',
     '🛒 Скины шахматных досок, эффекты взятия фигур и аксессуары в Магазине',
-    '💳 Пополнение кристаллов и покупка VIP по прямой платёжной ссылке',
     '🛡️ Защита облачного баланса от сброса при обрыве сети'
 ];
 
@@ -192,44 +192,52 @@ function showVipRequiredModal(featureName = '') {
     if (footerEl) {
         footerEl.innerHTML = isVipUser()
             ? `<b style="color:#4ade80;">✅ Активен: ${getVipStatusText()}</b> (можно продлить)`
-            : `Оплата по ссылке • Твой ID: <code>${myPlayerId}</code>`;
+            : `Авто-активация через 5 сек после оплаты • ID: <code>${myPlayerId}</code>`;
     }
     modal.classList.add('active');
 }
 
-// ==================== ОКНО ОПЛАТЫ ПО ПЛАТЁЖНОЙ ССЫЛКЕ ====================
-let currentRubOrder = null;
-let isSendingDonateReq = false;
+// ==================== АВТОМАТИЧЕСКАЯ ОПЛАТА ПО ССЫЛКЕ ====================
+let autoDonatePollTimer = null;
+let isCheckingAutoDonate = false;
 
 function copyTextSafe(text, label) {
     sfxPop();
     if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).catch(() => {});
     }
-    spawnFloatText(window.innerWidth / 2, window.innerHeight / 2, `📋 ${label}`, '#4ade80');
+    if (label) {
+        spawnFloatText(window.innerWidth / 2, window.innerHeight / 2, `📋 ${label}`, '#4ade80');
+    }
 }
 
 function openExternalPayLink(url) {
     sfxClick();
-    if (!url || url.includes('ТВОЯ_ССЫЛКА')) {
+    if (!url || url.includes('ТВОЙ_НИК')) {
         alert('Ссылка на оплату ещё не настроена администратором!');
         return;
     }
-    if (tgWebApp) {
-        if (url.includes('t.me/') && tgWebApp.openTelegramLink) {
-            tgWebApp.openTelegramLink(url);
-            return;
-        }
-        if (tgWebApp.openLink) {
-            tgWebApp.openLink(url);
-            return;
-        }
+    // Автоматически копируем ID игрока в буфер перед открытием страницы оплаты
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(myPlayerId).catch(() => {});
+    }
+    if (tgWebApp && tgWebApp.openLink) {
+        tgWebApp.openLink(url);
+        return;
     }
     window.open(url, '_blank');
 }
 
+function closeRubPaymentModal() {
+    if (autoDonatePollTimer) {
+        clearInterval(autoDonatePollTimer);
+        autoDonatePollTimer = null;
+    }
+    const modal = document.getElementById('rub-pay-modal');
+    if (modal) modal.classList.remove('active');
+}
+
 function openRubPaymentModal(order) {
-    currentRubOrder = order;
     let modal = document.getElementById('rub-pay-modal');
     if (!modal) {
         modal = document.createElement('div');
@@ -237,20 +245,20 @@ function openRubPaymentModal(order) {
         modal.className = 'modal-overlay';
         modal.innerHTML = `
             <div class="victory-card" style="border-color:#4ade80; max-width:355px; padding:16px;">
-                <div style="font-size:2rem; line-height:1;">💳</div>
-                <div class="victory-title" style="color:#4ade80; font-size:1.2rem;">ОПЛАТА ПО ССЫЛКЕ</div>
+                <div style="font-size:2rem; line-height:1;">⚡</div>
+                <div class="victory-title" style="color:#4ade80; font-size:1.2rem;">АВТО-ПОПОЛНЕНИЕ</div>
                 <div id="rub-pay-summary" style="font-size:0.92rem; font-weight:800; color:#fff; margin:6px 0;"></div>
                 <div style="background:rgba(15,23,42,0.85); border:1px solid rgba(148,163,184,0.35); border-radius:10px; padding:10px; width:100%; text-align:left; font-size:0.78rem; color:#cbd5e1; margin-bottom:10px;">
-                    <div style="color:#94a3b8; font-size:0.72rem; margin-bottom:4px;">1. Скопируй свой ID и укажи его в сообщении к платежу:</div>
+                    <div style="color:#94a3b8; font-size:0.72rem; margin-bottom:4px;">1. Вставь этот ID в поле «Сообщение» при оплате (он скопируется сам при нажатии кнопки ниже):</div>
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px;">
-                        <code id="rub-pay-id" style="color:#38bdf8; font-weight:800; font-size:0.86rem;"></code>
-                        <button class="btn btn-xs" style="border-color:#38bdf8; color:#38bdf8; flex-shrink:0;" onclick="copyTextSafe(myPlayerId, 'ID скопирован')">📋 Копировать</button>
+                        <code id="rub-pay-id" style="color:#38bdf8; font-weight:800; font-size:0.88rem;"></code>
+                        <button class="btn btn-xs" style="border-color:#38bdf8; color:#38bdf8; flex-shrink:0;" onclick="copyTextSafe(myPlayerId, 'ID скопирован')">📋</button>
                     </div>
-                    <div style="color:#94a3b8; font-size:0.72rem;">2. Нажми «Перейти к оплате», оплати точную сумму и вернись нажать «Я оплатил».</div>
+                    <div style="color:#4ade80; font-size:0.72rem; font-weight:700;">2. После оплаты гемы или VIP зачислятся автоматически без подтверждений!</div>
                 </div>
-                <button class="btn" style="width:100%; border-color:#38bdf8; color:#38bdf8; margin-bottom:6px;" onclick="openExternalPayLink(DONATE_URL)">🔗 ПЕРЕЙТИ К ОПЛАТЕ</button>
-                <button id="rub-pay-confirm-btn" class="btn btn-green" style="width:100%; margin-bottom:6px;" onclick="submitRubPaymentRequest()">✅ Я ОПЛАТИЛ</button>
-                <button class="btn btn-sm" style="width:100%;" onclick="sfxClick(); document.getElementById('rub-pay-modal').classList.remove('active');">ОТМЕНА</button>
+                <button class="btn btn-green" style="width:100%; margin-bottom:6px;" onclick="openExternalPayLink(DONATE_URL)">🔗 ПЕРЕЙТИ К ОПЛАТЕ</button>
+                <button id="rub-pay-check-btn" class="btn btn-sm" style="width:100%; border-color:#38bdf8; color:#38bdf8; margin-bottom:6px;" onclick="checkAutoDonations(false)">🔄 Проверить поступление</button>
+                <button class="btn btn-sm" style="width:100%;" onclick="sfxClick(); closeRubPaymentModal();">ЗАКРЫТЬ</button>
             </div>
         `;
         document.body.appendChild(modal);
@@ -258,56 +266,57 @@ function openRubPaymentModal(order) {
 
     document.getElementById('rub-pay-summary').innerText = `${order.title} — ${order.rub} ₽`;
     document.getElementById('rub-pay-id').innerText = myPlayerId;
-
-    const confirmBtn = document.getElementById('rub-pay-confirm-btn');
-    confirmBtn.disabled = false;
-    confirmBtn.innerText = '✅ Я ОПЛАТИЛ';
     modal.classList.add('active');
+
+    if (autoDonatePollTimer) clearInterval(autoDonatePollTimer);
+    autoDonatePollTimer = setInterval(() => checkAutoDonations(true), 5000);
 }
 
-async function submitRubPaymentRequest() {
-    if (!currentRubOrder || isSendingDonateReq) return;
-    isSendingDonateReq = true;
-    sfxClick();
+async function checkAutoDonations(silent = true) {
+    if (isCheckingAutoDonate || isUserBanned) return;
+    isCheckingAutoDonate = true;
 
-    const btn = document.getElementById('rub-pay-confirm-btn');
-    if (btn) {
-        btn.disabled = true;
-        btn.innerText = '⏳ Отправляем заявку...';
+    const btn = document.getElementById('rub-pay-check-btn');
+    if (!silent && btn) {
+        sfxClick();
+        btn.innerText = '⏳ Проверяем платёж...';
     }
 
     try {
-        const res = await fetchWithTimeout(`${WORKER_URL}/request-donate`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                playerId: myPlayerId,
-                name: tgUser.name,
-                tag: tgUser.username,
-                type: currentRubOrder.type,
-                title: currentRubOrder.title,
-                rub: currentRubOrder.rub,
-                gems: currentRubOrder.gems || 0,
-                days: currentRubOrder.days || 0
-            })
-        }, 10000);
+        const res = await fetchWithTimeout(`${WORKER_URL}/check-donations?t=${Date.now()}`, { cache: 'no-store' }, 8000);
         const data = await res.json();
-        if (!data.ok) throw new Error(data.error || 'Server error');
 
-        sfxVictory();
-        doVibrate([40, 30, 80]);
-        document.getElementById('rub-pay-modal').classList.remove('active');
-        alert('✅ Заявка отправлена администратору! Как только платёж проверится, VIP или гемы придут автоматически (нажми на баланс 💎 в меню, чтобы обновить).');
+        if (data && data.ok && Array.isArray(data.credited) && data.credited.length > 0) {
+            const myCredit = data.credited.find(x => x.playerId === myPlayerId);
+            if (typeof syncGemsToCloud === 'function') {
+                await syncGemsToCloud(true);
+            }
+            if (myCredit) {
+                closeRubPaymentModal();
+                sfxVictory();
+                doVibrate([50, 30, 90]);
+                spawnConfettiCannon(true);
+                spawnConfettiCannon(false);
+                spawnFloatText(window.innerWidth / 2, 130, `✅ Оплата ${myCredit.rub} ₽: ${myCredit.reward}!`, '#4ade80');
+            } else if (!silent) {
+                spawnFloatText(window.innerWidth / 2, 120, '⏳ Платёж пока не поступил, подожди 5 сек', '#94a3b8');
+            }
+        } else if (!silent) {
+            spawnFloatText(window.innerWidth / 2, 120, '⏳ Новых оплат пока не найдено', '#94a3b8');
+        }
     } catch {
-        sfxAlarm();
-        alert('⚠️ Не удалось отправить заявку (проверь интернет/VPN) и попробуй ещё раз.');
-        if (btn) {
-            btn.disabled = false;
-            btn.innerText = '✅ Я ОПЛАТИЛ';
+        if (!silent) {
+            sfxAlarm();
+            spawnFloatText(window.innerWidth / 2, 120, '⚠️ Ошибка связи с сервером', '#ef4444');
         }
     }
-    isSendingDonateReq = false;
+
+    if (btn) btn.innerText = '🔄 Проверить поступление';
+    isCheckingAutoDonate = false;
 }
+
+// Автоматически проверяем новые донаты через 2 секунды после входа в игру
+setTimeout(() => checkAutoDonations(true), 2000);
 
 // ==================== ОБЛАЧНЫЙ СЕЙВ ====================
 let cloudSyncReady = false;
