@@ -6,8 +6,222 @@
     <title>Game Hub</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <link rel="stylesheet" href="style.css?v=4.0">
+    <style>
+        /* Компактная шапка, сетка игр 2x3 и нижняя панель навигации */
+        #main-menu {
+            justify-content: flex-start !important;
+            padding-top: 12px !important;
+            padding-bottom: 84px !important;
+            gap: 10px !important;
+        }
+        body.has-bottom-nav .screen {
+            padding-bottom: 82px !important;
+        }
+        .tg-profile {
+            width: min(92vw, 400px) !important;
+            padding: 8px 10px !important;
+            gap: 8px !important;
+        }
+        .header-gear-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            background: rgba(15, 23, 42, 0.85);
+            color: #e2e8f0;
+            font-size: 1.1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: transform 0.12s, border-color 0.2s;
+        }
+        .header-gear-btn:active {
+            transform: scale(0.92);
+            border-color: var(--accent, #38bdf8);
+        }
+        .hub-header {
+            margin: 2px 0 !important;
+            flex-wrap: nowrap !important;
+        }
+        .hub-title {
+            font-size: clamp(1.55rem, 6vw, 2rem) !important;
+            white-space: nowrap !important;
+            letter-spacing: 2px !important;
+        }
+
+        /* Сетка карточек игр 2x3 */
+        .games-grid-2x3 {
+            width: min(92vw, 400px);
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            margin: 2px auto 0;
+        }
+        .game-tile {
+            position: relative;
+            background: rgba(15, 23, 42, 0.82);
+            border: 1.5px solid var(--tile-color, #38bdf8);
+            border-radius: 16px;
+            padding: 12px 8px 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            color: #f8fafc;
+            cursor: pointer;
+            box-shadow: 0 0 16px color-mix(in srgb, var(--tile-color, #38bdf8) 22%, transparent), inset 0 0 14px rgba(15, 23, 42, 0.9);
+            transition: transform 0.14s ease, box-shadow 0.2s ease, background 0.2s ease;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .game-tile:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 22px color-mix(in srgb, var(--tile-color, #38bdf8) 40%, transparent);
+        }
+        .game-tile:active {
+            transform: scale(0.95);
+        }
+        .game-tile-icon {
+            width: 46px;
+            height: 46px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            filter: drop-shadow(0 0 8px color-mix(in srgb, var(--tile-color, #38bdf8) 65%, transparent));
+        }
+        .game-tile-icon svg {
+            width: 42px;
+            height: 42px;
+        }
+        .game-tile-title {
+            font-size: 0.86rem;
+            font-weight: 900;
+            letter-spacing: 0.8px;
+            color: #ffffff;
+            text-shadow: 0 0 8px color-mix(in srgb, var(--tile-color, #38bdf8) 55%, transparent);
+        }
+        .game-tile-sub {
+            font-size: 0.66rem;
+            font-weight: 700;
+            color: #94a3b8;
+            margin-top: -4px;
+        }
+
+        /* Фиксированная нижняя панель навигации */
+        .bottom-nav {
+            position: fixed;
+            bottom: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: min(95vw, 420px);
+            height: 60px;
+            background: rgba(15, 23, 42, 0.94);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1.5px solid rgba(56, 189, 248, 0.35);
+            border-radius: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-around;
+            padding: 0 4px;
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65), 0 0 16px rgba(56, 189, 248, 0.15);
+            z-index: 900;
+        }
+        .bnav-item {
+            position: relative;
+            flex: 1;
+            height: 50px;
+            border: none;
+            background: transparent;
+            color: #94a3b8;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: color 0.18s, background 0.18s, transform 0.12s;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .bnav-item:active {
+            transform: scale(0.92);
+        }
+        .bnav-item.active {
+            color: var(--accent, #38bdf8);
+            background: rgba(56, 189, 248, 0.14);
+        }
+        .bnav-item.active::after {
+            content: '';
+            position: absolute;
+            bottom: 3px;
+            width: 18px;
+            height: 3px;
+            border-radius: 99px;
+            background: var(--accent, #38bdf8);
+            box-shadow: 0 0 8px var(--accent, #38bdf8);
+        }
+        .bnav-ico {
+            font-size: 1.2rem;
+            line-height: 1;
+        }
+        .bnav-lbl {
+            font-size: 0.65rem;
+            font-weight: 800;
+            letter-spacing: 0.2px;
+        }
+        .bnav-badge {
+            position: absolute;
+            top: 3px;
+            right: 12%;
+            min-width: 16px;
+            height: 16px;
+            padding: 0 4px;
+            border-radius: 99px;
+            background: #f43f5e;
+            color: #fff;
+            font-size: 0.62rem;
+            font-weight: 900;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 8px rgba(244, 63, 94, 0.8);
+        }
+
+        /* Адаптация под светлый минимализм */
+        body.minimal-mode .game-tile {
+            background: #ffffff;
+            color: #0f172a;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+        }
+        body.minimal-mode .game-tile-title {
+            color: #0f172a;
+            text-shadow: none;
+        }
+        body.minimal-mode .header-gear-btn {
+            background: #ffffff;
+            color: #0f172a;
+            border-color: #cbd5e1;
+        }
+        body.minimal-mode .bottom-nav {
+            background: rgba(255, 255, 255, 0.96);
+            border-color: #cbd5e1;
+            box-shadow: 0 4px 20px rgba(15, 23, 42, 0.12);
+        }
+        body.minimal-mode .bnav-item {
+            color: #64748b;
+        }
+        body.minimal-mode .bnav-item.active {
+            color: #0284c7;
+            background: rgba(2, 132, 199, 0.1);
+        }
+    </style>
 </head>
-<body>
+<body class="has-bottom-nav">
 
     <canvas id="bg-canvas"></canvas>
     <canvas id="fx-canvas"></canvas>
@@ -35,35 +249,130 @@
                 <div class="tg-gems-pill" onclick="manualSyncGems()" title="Обновить баланс">💎 <span id="menu-gems-val">0</span> ↻</div>
                 <button id="daily-bonus-btn" class="daily-btn" onclick="claimDailyBonus()">🎁 +25 💎</button>
             </div>
+            <button class="header-gear-btn" onclick="sfxClick(); openSettings('style')" title="Настройки">⚙️</button>
         </div>
 
         <div id="menu-duel-banner" class="menu-duel-banner" style="display:none;" onclick="sfxClick(); openDuels('incoming')"></div>
 
         <div class="hub-header">
             <h1 class="hub-title">GAME HUB</h1>
-            <button id="update-badge" class="update-badge" onclick="sfxClick(); openUpdateModal()">v4.0</button>
+            <button id="update-badge" class="update-badge" onclick="sfxClick(); openUpdateModal()">v4.1</button>
         </div>
-        <button class="btn" style="border-color:#38bdf8;" onclick="sfxClick(); openQuests()">
-            📋 ЗАДАНИЯ <span id="quests-ready-badge" class="duel-badge-count" style="display:none; background:#4ade80; color:#0f172a;">0</span>
-        </button>
-        <button class="btn" onclick="sfxClick(); showScreen('mines-screen'); initMines();">💣 САПЕР</button>
-        <button class="btn" onclick="sfxClick(); showScreen('tetris-screen'); initTetris();">🧱 ТЕТРИС</button>
-        <button class="btn btn-gold" onclick="sfxClick(); openMahjongLevels()">🀄 МАДЖОНГ</button>
-        <button class="btn btn-toxic" onclick="sfxClick(); openZombieLab()">🧪 ЗОМБИ-ЛАБА</button>
-        <button class="btn btn-aim" onclick="sfxClick(); showScreen('aim-screen'); initAim();">🎯 CYBER AIM</button>
-        <button class="btn" style="border-color:#38bdf8;" onclick="openChess()">♟️ ШАХМАТЫ</button>
-        <button class="btn btn-duel" onclick="sfxClick(); openDuels('incoming')">
-            ⚔️ ДУЭЛИ <span id="duels-incoming-badge" class="duel-badge-count" style="display:none;">0</span>
-        </button>
-        <button class="btn btn-shop" onclick="sfxClick(); openShop('mines')">🛒 МАГАЗИН</button>
-        <button class="btn btn-gold" onclick="sfxClick(); openLeaderboard('mines')">🏆 ЛИДЕРЫ</button>
-        <button class="btn" style="border-color: #94a3b8;" onclick="sfxClick(); openSettings('style')">⚙️ НАСТРОЙКИ</button>
+
+        <!-- СЕТКА ИГР 2x3 С ИКОНКАМИ -->
+        <div class="games-grid-2x3">
+            <button class="game-tile" style="--tile-color:#38bdf8;" onclick="sfxClick(); showScreen('mines-screen'); initMines();">
+                <div class="game-tile-icon">
+                    <svg viewBox="0 0 48 48" fill="none">
+                        <circle cx="22" cy="27" r="13" fill="#0f172a" stroke="#38bdf8" stroke-width="2.6"/>
+                        <rect x="19" y="11" width="6" height="4" rx="1.5" fill="#38bdf8"/>
+                        <path d="M25 11C28 8 32 8 35 11" stroke="#fbbf24" stroke-width="2.4" stroke-linecap="round"/>
+                        <path d="M37 7L38.2 9.8L41 11L38.2 12.2L37 15L35.8 12.2L33 11L35.8 9.8L37 7Z" fill="#fbbf24"/>
+                        <circle cx="17.5" cy="22.5" r="2.2" fill="#bae6fd"/>
+                    </svg>
+                </div>
+                <div class="game-tile-title">САПЁР</div>
+                <div class="game-tile-sub">На время</div>
+            </button>
+
+            <button class="game-tile" style="--tile-color:#a855f7;" onclick="sfxClick(); showScreen('tetris-screen'); initTetris();">
+                <div class="game-tile-icon">
+                    <svg viewBox="0 0 48 48" fill="none">
+                        <rect x="8" y="24" width="10" height="10" rx="2" fill="#1e1b4b" stroke="#c084fc" stroke-width="2.4"/>
+                        <rect x="19" y="24" width="10" height="10" rx="2" fill="#1e1b4b" stroke="#c084fc" stroke-width="2.4"/>
+                        <rect x="30" y="24" width="10" height="10" rx="2" fill="#1e1b4b" stroke="#c084fc" stroke-width="2.4"/>
+                        <rect x="19" y="13" width="10" height="10" rx="2" fill="#1e1b4b" stroke="#38bdf8" stroke-width="2.4"/>
+                        <rect x="30" y="13" width="10" height="10" rx="2" fill="#1e1b4b" stroke="#f472b6" stroke-width="2.4"/>
+                    </svg>
+                </div>
+                <div class="game-tile-title">ТЕТРИС</div>
+                <div class="game-tile-sub">Классика</div>
+            </button>
+
+            <button class="game-tile" style="--tile-color:#fbbf24;" onclick="sfxClick(); openMahjongLevels()">
+                <div class="game-tile-icon">
+                    <svg viewBox="0 0 48 48" fill="none">
+                        <rect x="13" y="9" width="24" height="32" rx="4" fill="#1c1917" stroke="#f59e0b" stroke-width="2"/>
+                        <rect x="10" y="6" width="24" height="32" rx="4" fill="#1e293b" stroke="#fbbf24" stroke-width="2.5"/>
+                        <path d="M16 17H28V24H16V17Z" stroke="#f43f5e" stroke-width="2.2"/>
+                        <path d="M22 12V32" stroke="#f43f5e" stroke-width="2.4" stroke-linecap="round"/>
+                    </svg>
+                </div>
+                <div class="game-tile-title">МАДЖОНГ</div>
+                <div class="game-tile-sub">15 уровней</div>
+            </button>
+
+            <button class="game-tile" style="--tile-color:#4ade80;" onclick="sfxClick(); openZombieLab()">
+                <div class="game-tile-icon">
+                    <svg viewBox="0 0 48 48" fill="none">
+                        <path d="M19 8H29M21 8V16L12 34C10.8 36.4 12.5 39 15.2 39H32.8C35.5 39 37.2 36.4 36 34L27 16V8" stroke="#4ade80" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        <path d="M15 29H33L35.2 34.2C35.8 35.6 34.8 37.2 33.2 37.2H14.8C13.2 37.2 12.2 35.6 12.8 34.2L15 29Z" fill="#22c55e" fill-opacity="0.45"/>
+                        <circle cx="21" cy="33" r="1.8" fill="#bbf7d0"/>
+                        <circle cx="27" cy="31" r="1.4" fill="#bbf7d0"/>
+                        <circle cx="24" cy="23" r="1.6" fill="#4ade80"/>
+                    </svg>
+                </div>
+                <div class="game-tile-title">ЗОМБИ-ЛАБА</div>
+                <div class="game-tile-sub">Кликер</div>
+            </button>
+
+            <button class="game-tile" style="--tile-color:#fb7185;" onclick="sfxClick(); showScreen('aim-screen'); initAim();">
+                <div class="game-tile-icon">
+                    <svg viewBox="0 0 48 48" fill="none">
+                        <circle cx="24" cy="24" r="15" stroke="#fb7185" stroke-width="2.5"/>
+                        <circle cx="24" cy="24" r="8" stroke="#38bdf8" stroke-width="2"/>
+                        <circle cx="24" cy="24" r="2.8" fill="#fb7185"/>
+                        <path d="M24 5V11M24 37V43M5 24H11M37 24H43" stroke="#fb7185" stroke-width="2.5" stroke-linecap="round"/>
+                    </svg>
+                </div>
+                <div class="game-tile-title">CYBER AIM</div>
+                <div class="game-tile-sub">Реакция 30с</div>
+            </button>
+
+            <button class="game-tile" style="--tile-color:#22d3ee;" onclick="openChess()">
+                <div class="game-tile-icon">
+                    <svg viewBox="0 0 48 48" fill="none">
+                        <path d="M14 39H34L32 34H16L14 39Z" fill="#0f172a" stroke="#22d3ee" stroke-width="2.4" stroke-linejoin="round"/>
+                        <path d="M17 34C17 28 21 25 22 21L16 22L15 17L21 11L20 8L25 10C30 12 33 17 32 24C31.5 28 30 31 31 34H17Z" fill="#0f172a" stroke="#22d3ee" stroke-width="2.4" stroke-linejoin="round"/>
+                        <circle cx="21" cy="14" r="1.3" fill="#bae6fd"/>
+                    </svg>
+                </div>
+                <div class="game-tile-title">ШАХМАТЫ</div>
+                <div class="game-tile-sub">Бот и ELO</div>
+            </button>
+        </div>
     </div>
+
+    <!-- ФИКСИРОВАННАЯ НИЖНЯЯ ПАНЕЛЬ НАВИГАЦИИ -->
+    <nav id="bottom-nav-bar" class="bottom-nav">
+        <button id="nav-home" class="bnav-item active" onclick="sfxClick(); backToMenu()">
+            <span class="bnav-ico">🎮</span>
+            <span class="bnav-lbl">Игры</span>
+        </button>
+        <button id="nav-quests" class="bnav-item" onclick="sfxClick(); openQuests()">
+            <span class="bnav-ico">📋</span>
+            <span class="bnav-lbl">Задания</span>
+            <span id="quests-ready-badge" class="bnav-badge" style="display:none; background:#4ade80; color:#0f172a;">0</span>
+        </button>
+        <button id="nav-duels" class="bnav-item" onclick="sfxClick(); openDuels('incoming')">
+            <span class="bnav-ico">⚔️</span>
+            <span class="bnav-lbl">Дуэли</span>
+            <span id="duels-incoming-badge" class="bnav-badge" style="display:none;">0</span>
+        </button>
+        <button id="nav-shop" class="bnav-item" onclick="sfxClick(); openShop('mines')">
+            <span class="bnav-ico">🛒</span>
+            <span class="bnav-lbl">Магазин</span>
+        </button>
+        <button id="nav-leaders" class="bnav-item" onclick="sfxClick(); openLeaderboard('mines')">
+            <span class="bnav-ico">🏆</span>
+            <span class="bnav-lbl">Лидеры</span>
+        </button>
+    </nav>
 
     <!-- ЕЖЕДНЕВНЫЕ ЗАДАНИЯ -->
     <div id="quests-screen" class="screen">
         <div class="top-bar">
-            <button class="btn btn-sm" onclick="sfxClick(); backToMenu()">⬅ Меню</button>
+            <button class="btn btn-sm" onclick="sfxClick(); backToMenu()">⬅ Игры</button>
             <h3 style="margin:0; color:#38bdf8;">📋 ЗАДАНИЯ</h3>
             <div class="tg-gems-pill" onclick="manualSyncGems()" title="Обновить баланс">💎 <span id="quests-gems-val">0</span></div>
         </div>
@@ -102,7 +411,7 @@
     <!-- ОНЛАЙН-ДУЭЛИ 1 НА 1 -->
     <div id="duels-screen" class="screen">
         <div class="top-bar">
-            <button class="btn btn-sm" onclick="sfxClick(); backToMenu()">⬅ Меню</button>
+            <button class="btn btn-sm" onclick="sfxClick(); backToMenu()">⬅ Игры</button>
             <h3 style="margin:0; color:#fb7185;">⚔️ ДУЭЛИ</h3>
             <button class="btn btn-sm" onclick="sfxClick(); renderDuelsTab(); syncDuelsAndPayouts();" title="Обновить">↻</button>
         </div>
@@ -137,7 +446,7 @@
     <!-- МАГАЗИН ПРЕДМЕТОВ -->
     <div id="shop-screen" class="screen">
         <div class="top-bar">
-            <button class="btn btn-sm" onclick="sfxClick(); backToMenu()">⬅ Меню</button>
+            <button class="btn btn-sm" onclick="sfxClick(); backToMenu()">⬅ Игры</button>
             <h3 style="margin:0; color:#e879f9;">🛒 МАГАЗИН</h3>
             <div class="tg-gems-pill" onclick="manualSyncGems()" title="Обновить баланс">💎 <span id="shop-gems-val">0</span> ↻</div>
         </div>
@@ -158,7 +467,7 @@
     <!-- ТАБЛИЦА ЛИДЕРОВ -->
     <div id="leaderboard-screen" class="screen">
         <div class="top-bar">
-            <button class="btn btn-sm" onclick="sfxClick(); backToMenu()">⬅ Меню</button>
+            <button class="btn btn-sm" onclick="sfxClick(); backToMenu()">⬅ Игры</button>
             <h3 style="margin:0; color:var(--gold);">🏆 ЛИДЕРЫ</h3>
             <div style="width:65px;"></div>
         </div>
@@ -174,7 +483,7 @@
         <div id="lb-my-summary" class="lb-summary"></div>
         <div id="lb-list" class="lb-list"></div>
 
-        <button class="btn btn-share" id="lb-share-btn" style="width: 310px; margin-bottom: 20px;">📤 ПОДЕЛИТЬСЯ В ЧАТЕ</button>
+        <button class="btn btn-share" id="lb-share-btn" style="width: 310px; margin-bottom: 14px;">📤 ПОДЕЛИТЬСЯ В ЧАТЕ</button>
     </div>
 
     <!-- АДМИН-ПАНЕЛЬ -->
@@ -191,7 +500,7 @@
     <!-- ЕДИНЫЕ НАСТРОЙКИ -->
     <div id="settings-screen" class="screen">
         <div class="top-bar">
-            <button class="btn btn-sm" onclick="sfxClick(); backToMenu()">⬅ Меню</button>
+            <button class="btn btn-sm" onclick="sfxClick(); backToMenu()">⬅ Игры</button>
             <h3 style="margin:0; color:var(--accent);">⚙️ НАСТРОЙКИ</h3>
             <div style="width:65px;"></div>
         </div>
@@ -526,7 +835,7 @@
     <div id="update-modal" class="modal-overlay">
         <div class="victory-card" style="animation: victorySlam 0.35s ease; border-color: var(--accent);">
             <div style="font-size: 2.8rem; line-height: 1;">🚀</div>
-            <div class="victory-title" id="update-modal-title" style="font-size: 1.5rem;">ОБНОВЛЕНИЕ v4.0</div>
+            <div class="victory-title" id="update-modal-title" style="font-size: 1.5rem;">ОБНОВЛЕНИЕ v4.1</div>
             <ul class="changelog-list" id="changelog-list"></ul>
             <button class="btn btn-green" style="width: 100%;" onclick="sfxClick(); closeUpdateModal()">🔥 КРУТО!</button>
         </div>
