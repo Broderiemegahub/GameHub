@@ -1,4 +1,4 @@
-// ==================== СИСТЕМА БАНА, РЕКОРДЫ И АДМИН-ПАНЕЛЬ ====================
+// ==================== СИСТЕМА БАНА, РЕКОРДЫ, ELO И АДМИН-ПАНЕЛЬ ====================
 function getLocalBan() {
     migrateLegacyKey('gameHubBanned');
     try {
@@ -83,7 +83,8 @@ async function banCurrentPlayer(reason) {
             fetch(`${baseUrl}/leaderboard/mines/${myPlayerId}.json`, { method: 'DELETE' }),
             fetch(`${baseUrl}/leaderboard/tetris/${myPlayerId}.json`, { method: 'DELETE' }),
             fetch(`${baseUrl}/leaderboard/zlab/${myPlayerId}.json`, { method: 'DELETE' }),
-            fetch(`${baseUrl}/leaderboard/aim/${myPlayerId}.json`, { method: 'DELETE' })
+            fetch(`${baseUrl}/leaderboard/aim/${myPlayerId}.json`, { method: 'DELETE' }),
+            fetch(`${baseUrl}/leaderboard/chess/${myPlayerId}.json`, { method: 'DELETE' })
         ]);
     } catch {}
     isBanSyncing = false;
@@ -126,13 +127,13 @@ document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') checkBanStatus();
 });
 
-// ==================== РЕКОРДЫ И ОБЛАЧНАЯ ТАБЛИЦА ЛИДЕРОВ ====================
+// ==================== РЕКОРДЫ, ШАХМАТНОЕ ELO И ТАБЛИЦА ЛИДЕРОВ ====================
 let hubRecords = loadHubRecords();
 let currentLbTab = 'mines';
 
 function loadHubRecords() {
     migrateLegacyKey('gameHubRecords');
-    let data = { mines: null, tetris: 0, zlab: 0, aim: 0 };
+    let data = { mines: null, tetris: 0, zlab: 0, aim: 0, chess: 0 };
     try {
         const raw = localStorage.getItem(userKey('gameHubRecords'));
         if (raw) data = { ...data, ...JSON.parse(raw) };
@@ -149,7 +150,8 @@ function applyRemoteRecords(remoteRecs) {
         mines: remoteRecs.mines ?? null,
         tetris: Number(remoteRecs.tetris) || 0,
         zlab: Number(remoteRecs.zlab) || 0,
-        aim: Number(remoteRecs.aim) || 0
+        aim: Number(remoteRecs.aim) || 0,
+        chess: Number(remoteRecs.chess) || 0
     };
     try { localStorage.setItem(userKey('gameHubRecords'), JSON.stringify(hubRecords)); } catch {}
 }
@@ -188,8 +190,22 @@ function syncExistingRecords() {
     if (hubRecords.tetris > 0) pushScoreToCloud('tetris', hubRecords.tetris);
     if (hubRecords.zlab > 0) pushScoreToCloud('zlab', hubRecords.zlab);
     if (hubRecords.aim > 0) pushScoreToCloud('aim', hubRecords.aim);
+    if (hubRecords.chess > 0) pushScoreToCloud('chess', hubRecords.chess);
 }
 setTimeout(syncExistingRecords, 2500);
+
+function addChessElo(gain) {
+    if (isUserBanned) return null;
+    const add = Math.max(1, Math.round(Number(gain) || 0));
+    const current = Number(hubRecords.chess) || 0;
+    const baseElo = current > 0 ? current : 1000;
+    const newElo = baseElo + add;
+
+    hubRecords.chess = newElo;
+    saveHubRecords();
+    pushScoreToCloud('chess', newElo);
+    return { newElo, gain: add };
+}
 
 function updateRecord(game, val) {
     if (isUserBanned) return false;
@@ -230,7 +246,7 @@ function openLeaderboard(tab = 'mines') {
 async function switchLbTab(tab, silent = false) {
     if (!silent) sfxClick();
     currentLbTab = tab;
-    ['mines', 'tetris', 'zlab', 'aim'].forEach(t => {
+    ['mines', 'tetris', 'zlab', 'aim', 'chess'].forEach(t => {
         const el = document.getElementById('lbtab-' + t);
         if (el) el.classList.toggle('active', t === tab);
     });
@@ -308,17 +324,19 @@ async function switchLbTab(tab, silent = false) {
         const valText = tab === 'mines' ? `${meEntry.val} сек`
                       : tab === 'tetris' ? `${meEntry.val} очков`
                       : tab === 'aim' ? `${meEntry.val} pts`
+                      : tab === 'chess' ? `${meEntry.val} ELO`
                       : `${formatCompact(meEntry.val)} 🧪`;
-        summaryEl.innerHTML = `<span>Твоё место: #${myRank}</span><span>Рекорд: ${valText}</span>`;
+        summaryEl.innerHTML = `<span>Твоё место: #${myRank}</span><span>${tab === 'chess' ? 'Рейтинг' : 'Рекорд'}: ${valText}</span>`;
 
         const shareText = tab === 'mines' ? `💣 Мой рекорд в Сапёре (Game Hub) — ${meEntry.val} сек (#${myRank} в топе)! Попробуй побить!`
                         : tab === 'tetris' ? `🧱 Мой рекорд в Тетрисе (Game Hub) — ${meEntry.val} очков (#${myRank} в топе)! Сможешь больше?`
                         : tab === 'aim' ? `🎯 Мой рекорд в Cyber Aim (Game Hub) — ${meEntry.val} очков (#${myRank} в топе)! Попробуй перестрелять!`
+                        : tab === 'chess' ? `♟️ Мой рейтинг в Шахматах (Game Hub) — ${meEntry.val} ELO (#${myRank} в топе)! Залетай сыграть!`
                         : `🧪 Я нафармил ${formatCompact(meEntry.val)} мутагена в Зомби-Лабе (#${myRank} в топе)! Залетай!`;
         shareBtn.onclick = () => { sfxClick(); shareGameScore(shareText); };
     } else {
-        summaryEl.innerHTML = `<span>Ты ещё не в топе</span><span>Сыграй катку!</span>`;
-        shareBtn.onclick = () => { sfxClick(); shareGameScore('🎮 Залетай в Game Hub — тут Сапёр, Тетрис, Маджонг, Зомби-Лаба и Cyber Aim!'); };
+        summaryEl.innerHTML = `<span>Ты ещё не в топе</span><span>${tab === 'chess' ? 'Обыграй бота в Шахматы!' : 'Сыграй катку!'}</span>`;
+        shareBtn.onclick = () => { sfxClick(); shareGameScore('🎮 Залетай в Game Hub — тут Сапёр, Тетрис, Маджонг, Зомби-Лаба, Cyber Aim и Шахматы!'); };
     }
 
     listEl.innerHTML = '';
@@ -337,6 +355,7 @@ async function switchLbTab(tab, silent = false) {
         const scoreStr = tab === 'mines' ? `⏱ ${item.val}с`
                        : tab === 'tetris' ? `${item.val} pts`
                        : tab === 'aim' ? `🎯 ${item.val}`
+                       : tab === 'chess' ? `♟️ ${item.val} ELO`
                        : `🧪 ${formatCompact(item.val)}`;
         const vipBadgeHtml = item.isVip ? ` <span class="lb-badge-tag" style="background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#0f172a;font-weight:900;">👑 VIP</span>` : '';
         const badgeHtml = item.badge ? ` <span class="lb-badge-tag">${item.badge}</span>` : '';
@@ -412,15 +431,15 @@ async function renderAdminList() {
 
         Object.entries(playersData).forEach(([id, info]) => {
             if (info && typeof info === 'object') {
-                playersMap[id] = { id, name: info.name || 'Игрок', tag: info.tag || '', gems: info.gems || 0, vipUntil: Number(info.vipUntil) || 0, mines: null, tetris: 0, zlab: 0, aim: 0, banned: false };
+                playersMap[id] = { id, name: info.name || 'Игрок', tag: info.tag || '', gems: info.gems || 0, vipUntil: Number(info.vipUntil) || 0, mines: null, tetris: 0, zlab: 0, aim: 0, chess: 0, banned: false };
             }
         });
 
-        ['mines', 'tetris', 'zlab', 'aim'].forEach(game => {
+        ['mines', 'tetris', 'zlab', 'aim', 'chess'].forEach(game => {
             const gObj = lbData[game] || {};
             Object.entries(gObj).forEach(([id, info]) => {
                 if (!playersMap[id]) {
-                    playersMap[id] = { id, name: info.name || 'Игрок', tag: info.tag || '', gems: 0, vipUntil: 0, mines: null, tetris: 0, zlab: 0, aim: 0, banned: false };
+                    playersMap[id] = { id, name: info.name || 'Игрок', tag: info.tag || '', gems: 0, vipUntil: 0, mines: null, tetris: 0, zlab: 0, aim: 0, chess: 0, banned: false };
                 }
                 playersMap[id][game] = info.val;
                 if (info.name) playersMap[id].name = info.name;
@@ -431,7 +450,7 @@ async function renderAdminList() {
         Object.entries(banData).forEach(([id, info]) => {
             if (info && info.banned) {
                 if (!playersMap[id]) {
-                    playersMap[id] = { id, name: info.name || 'Забаненный', tag: info.tag || '', gems: 0, vipUntil: 0, mines: null, tetris: 0, zlab: 0, aim: 0, banned: true };
+                    playersMap[id] = { id, name: info.name || 'Забаненный', tag: info.tag || '', gems: 0, vipUntil: 0, mines: null, tetris: 0, zlab: 0, aim: 0, chess: 0, banned: true };
                 } else {
                     playersMap[id].banned = true;
                     if (info.name) playersMap[id].name = info.name;
@@ -469,6 +488,7 @@ async function renderAdminList() {
                     <span>🧱 ${p.tetris || 0}</span>
                     <span>🧪 ${formatCompact(p.zlab || 0)}</span>
                     <span>🎯 ${p.aim || 0}</span>
+                    <span>♟️ ${p.chess || '—'}</span>
                 </div>
                 <div class="admin-actions" style="grid-template-columns: 1fr 1fr; gap: 6px;">
                     <button class="btn btn-xs" style="border-color:#e879f9; color:#f5d0fe;" onclick="adminGiveGemsPrompt('${p.id}', '${safeName}')">💎 Гемы</button>
@@ -551,7 +571,7 @@ async function adminManageVip(playerId, name, currentVipUntil) {
         notifyMsg = `👑 <b>VIP-статус отключён</b>\n\nДействие VIP-привилегий для твоего аккаунта завершено.`;
     } else if (choice === 0) {
         nextVipUntil = -1;
-        notifyMsg = `👑 <b>VIP-статус активирован НАВСЕГДА!</b>\n\nТеперь тебе доступны ×${VIP_GEM_MULT} гемов за игры, двойной ежедневный бонус, все темы, музыка и корона в топе!`;
+        notifyMsg = `👑 <b>VIP-статус активирован НАВСЕГДА!</b>\n\nТеперь тебе доступны ×${VIP_GEM_MULT} гемов за игры, двойной ежедневный бонус, VIP-задания, все темы, музыка и корона в топе!`;
     } else if (choice > 0) {
         if (currentVipUntil === -1) {
             alert('У игрока уже активирован вечный VIP! Сначала введи -1, если хочешь его снять.');
@@ -560,7 +580,7 @@ async function adminManageVip(playerId, name, currentVipUntil) {
         const days = Math.round(choice);
         const base = Math.max(Date.now(), currentVipUntil > 0 ? currentVipUntil : 0);
         nextVipUntil = base + days * 86400000;
-        notifyMsg = `👑 <b>VIP-статус активирован на ${days} дн.!</b>\n\nТеперь тебе доступны ×${VIP_GEM_MULT} гемов за игры, двойной ежедневный бонус, все темы, музыка и корона в топе!`;
+        notifyMsg = `👑 <b>VIP-статус активирован на ${days} дн.!</b>\n\nТеперь тебе доступны ×${VIP_GEM_MULT} гемов за игры, двойной ежедневный бонус, VIP-задания, все темы, музыка и корона в топе!`;
     } else {
         return;
     }
@@ -656,18 +676,19 @@ async function adminGiveGemsPrompt(playerId, name) {
 }
 
 async function adminResetPlayer(playerId, name) {
-    if (!confirm(`Обнулить все рекорды игрока ${name}?`)) return;
+    if (!confirm(`Обнулить все рекорды и рейтинг игрока ${name}?`)) return;
     sfxClick();
     const baseUrl = FIREBASE_URL.replace(/\/+$/, '');
     await Promise.all([
         fetch(`${baseUrl}/leaderboard/mines/${playerId}.json`, { method: 'DELETE' }),
         fetch(`${baseUrl}/leaderboard/tetris/${playerId}.json`, { method: 'DELETE' }),
         fetch(`${baseUrl}/leaderboard/zlab/${playerId}.json`, { method: 'DELETE' }),
-        fetch(`${baseUrl}/leaderboard/aim/${playerId}.json`, { method: 'DELETE' })
+        fetch(`${baseUrl}/leaderboard/aim/${playerId}.json`, { method: 'DELETE' }),
+        fetch(`${baseUrl}/leaderboard/chess/${playerId}.json`, { method: 'DELETE' })
     ]).catch(() => {});
 
     if (playerId === myPlayerId) {
-        hubRecords = { mines: null, tetris: 0, zlab: 0, aim: 0 };
+        hubRecords = { mines: null, tetris: 0, zlab: 0, aim: 0, chess: 0 };
         saveHubRecords();
     }
     sfxPop();
@@ -705,7 +726,8 @@ async function adminToggleBan(playerId, name, tag, currentlyBanned) {
             fetch(`${baseUrl}/leaderboard/mines/${playerId}.json`, { method: 'DELETE' }),
             fetch(`${baseUrl}/leaderboard/tetris/${playerId}.json`, { method: 'DELETE' }),
             fetch(`${baseUrl}/leaderboard/zlab/${playerId}.json`, { method: 'DELETE' }),
-            fetch(`${baseUrl}/leaderboard/aim/${playerId}.json`, { method: 'DELETE' })
+            fetch(`${baseUrl}/leaderboard/aim/${playerId}.json`, { method: 'DELETE' }),
+            fetch(`${baseUrl}/leaderboard/chess/${playerId}.json`, { method: 'DELETE' })
         ]).catch(() => {});
     }
     sfxExplosion();
