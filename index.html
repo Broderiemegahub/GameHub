@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Game Hub</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <link rel="stylesheet" href="style.css?v=3.9">
+    <link rel="stylesheet" href="style.css?v=4.0">
 </head>
 <body>
 
@@ -41,8 +41,11 @@
 
         <div class="hub-header">
             <h1 class="hub-title">GAME HUB</h1>
-            <button id="update-badge" class="update-badge" onclick="sfxClick(); openUpdateModal()">v3.9</button>
+            <button id="update-badge" class="update-badge" onclick="sfxClick(); openUpdateModal()">v4.0</button>
         </div>
+        <button class="btn" style="border-color:#38bdf8;" onclick="sfxClick(); openQuests()">
+            📋 ЗАДАНИЯ <span id="quests-ready-badge" class="duel-badge-count" style="display:none; background:#4ade80; color:#0f172a;">0</span>
+        </button>
         <button class="btn" onclick="sfxClick(); showScreen('mines-screen'); initMines();">💣 САПЕР</button>
         <button class="btn" onclick="sfxClick(); showScreen('tetris-screen'); initTetris();">🧱 ТЕТРИС</button>
         <button class="btn btn-gold" onclick="sfxClick(); openMahjongLevels()">🀄 МАДЖОНГ</button>
@@ -57,14 +60,25 @@
         <button class="btn" style="border-color: #94a3b8;" onclick="sfxClick(); openSettings('style')">⚙️ НАСТРОЙКИ</button>
     </div>
 
+    <!-- ЕЖЕДНЕВНЫЕ ЗАДАНИЯ -->
+    <div id="quests-screen" class="screen">
+        <div class="top-bar">
+            <button class="btn btn-sm" onclick="sfxClick(); backToMenu()">⬅ Меню</button>
+            <h3 style="margin:0; color:#38bdf8;">📋 ЗАДАНИЯ</h3>
+            <div class="tg-gems-pill" onclick="manualSyncGems()" title="Обновить баланс">💎 <span id="quests-gems-val">0</span></div>
+        </div>
+        <div id="quests-reset-timer" style="font-size:0.76rem; color:#94a3b8; font-weight:700; margin-bottom:6px;">⏳ Обновление через: 00:00:00</div>
+        <div id="quests-list" class="lb-list"></div>
+    </div>
+
     <!-- ШАХМАТЫ -->
     <div id="chess-screen" class="screen">
         <div class="top-bar">
             <button class="btn btn-sm" onclick="sfxClick(); backToMenu()">⬅ Меню</button>
             <select id="chess-mode-select" class="btn btn-sm" style="background:#0f172a; color:#fff; padding:6px 8px;" onchange="startNewChessGame()">
-                <option value="easy">🤖 Новичок (+15💎)</option>
-                <option value="medium" selected>🤖 Любитель (+30💎)</option>
-                <option value="hard">🤖 Мастер (+50💎)</option>
+                <option value="easy">🤖 Новичок (+15💎 / +15 ELO)</option>
+                <option value="medium" selected>🤖 Любитель (+30💎 / +30 ELO)</option>
+                <option value="hard">🤖 Мастер (+50💎 / +50 ELO)</option>
                 <option value="pvp">👥 На двоих</option>
             </select>
             <span id="chess-online-tag" style="display:none; font-size:0.82rem; font-weight:900; color:#fb7185;">⚔️ Онлайн</span>
@@ -135,7 +149,7 @@
             <div id="shoptab-chess" class="stab-btn" onclick="switchShopTab('chess')">♟️ Шахматы</div>
             <div id="shoptab-profile" class="stab-btn" onclick="switchShopTab('profile')">👑 Топ</div>
             <div id="shoptab-boosts" class="stab-btn" onclick="switchShopTab('boosts')">🧪 Бусты</div>
-            <div id="shoptab-topup" class="stab-btn" onclick="switchShopTab('topup')">💎 Курс</div>
+            <div id="shoptab-topup" class="stab-btn" onclick="switchShopTab('topup')">🔒 Курс</div>
         </div>
 
         <div id="shop-list" class="lb-list"></div>
@@ -149,11 +163,12 @@
             <div style="width:65px;"></div>
         </div>
 
-        <div class="settings-tabs lb-tabs">
+        <div class="settings-tabs lb-tabs" style="flex-wrap:wrap;">
             <div id="lbtab-mines" class="stab-btn active" onclick="switchLbTab('mines')">💣 Сапёр</div>
             <div id="lbtab-tetris" class="stab-btn" onclick="switchLbTab('tetris')">🧱 Тетрис</div>
             <div id="lbtab-zlab" class="stab-btn" onclick="switchLbTab('zlab')">🧪 Лаба</div>
             <div id="lbtab-aim" class="stab-btn" onclick="switchLbTab('aim')">🎯 Аим</div>
+            <div id="lbtab-chess" class="stab-btn" onclick="switchLbTab('chess')">♟️ Шахматы</div>
         </div>
 
         <div id="lb-my-summary" class="lb-summary"></div>
@@ -511,7 +526,7 @@
     <div id="update-modal" class="modal-overlay">
         <div class="victory-card" style="animation: victorySlam 0.35s ease; border-color: var(--accent);">
             <div style="font-size: 2.8rem; line-height: 1;">🚀</div>
-            <div class="victory-title" id="update-modal-title" style="font-size: 1.5rem;">ОБНОВЛЕНИЕ v3.9</div>
+            <div class="victory-title" id="update-modal-title" style="font-size: 1.5rem;">ОБНОВЛЕНИЕ v4.0</div>
             <ul class="changelog-list" id="changelog-list"></ul>
             <button class="btn btn-green" style="width: 100%;" onclick="sfxClick(); closeUpdateModal()">🔥 КРУТО!</button>
         </div>
@@ -532,7 +547,7 @@
         const v = Date.now();
         [
             'core.js', 'audio.js', 'fx.js', 'shop.js', 'social.js', 'duels.js',
-            'zlab.js', 'mines.js', 'tetris.js', 'mahjong.js', 'aim.js', 'chess.js'
+            'zlab.js', 'mines.js', 'tetris.js', 'mahjong.js', 'aim.js', 'chess.js', 'quests.js'
         ].forEach(file => {
             document.write(`<script src="${file}?v=${v}"><\/script>`);
         });
