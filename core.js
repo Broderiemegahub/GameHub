@@ -23,11 +23,11 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
 }
 
 // ==================== СИСТЕМА ОБНОВЛЕНИЙ ====================
-const APP_VERSION = '3.3';
+const APP_VERSION = '3.4';
 const CHANGELOG = [
+    '🎨 Новый главный экран: плитки игр 2×3 с неоновыми иконками и нижняя панель навигации',
     '📋 Ежедневные задания: 3 обычных квеста каждый день + 1 эксклюзивное задание для VIP',
     '♟️ Рейтинг ELO в Шахматах: побеждай ботов (+15 / +30 / +50 ELO) и поднимайся в топе',
-    '🛒 Скины шахматных досок, эффекты взятия фигур и аксессуары в Магазине',
     '🛡️ Защита облачного баланса от сброса при обрыве сети'
 ];
 
@@ -341,7 +341,41 @@ function switchSettingsTab(tab, silent = false) {
     });
 }
 
-// ==================== НАВИГАЦИЯ ====================
+// ==================== НИЖНЯЯ ПАНЕЛЬ И НАВИГАЦИЯ ====================
+function updateBottomNav(screenId) {
+    const navBar = document.getElementById('bottom-nav-bar');
+    if (!navBar) return;
+
+    const hubScreens = [
+        'main-menu', 'quests-screen', 'duels-screen',
+        'shop-screen', 'leaderboard-screen', 'settings-screen'
+    ];
+
+    if (isUserBanned || !hubScreens.includes(screenId)) {
+        navBar.style.display = 'none';
+        document.body.classList.remove('has-bottom-nav');
+        return;
+    }
+
+    navBar.style.display = 'flex';
+    document.body.classList.add('has-bottom-nav');
+
+    const map = {
+        'main-menu': 'nav-home',
+        'quests-screen': 'nav-quests',
+        'duels-screen': 'nav-duels',
+        'shop-screen': 'nav-shop',
+        'leaderboard-screen': 'nav-leaders'
+    };
+
+    document.querySelectorAll('.bnav-item').forEach(btn => btn.classList.remove('active'));
+    const activeBtnId = map[screenId];
+    if (activeBtnId) {
+        const activeBtn = document.getElementById(activeBtnId);
+        if (activeBtn) activeBtn.classList.add('active');
+    }
+}
+
 function stopAllGames() {
     if (typeof victoryFxTimer !== 'undefined' && victoryFxTimer) {
         clearInterval(victoryFxTimer);
@@ -371,6 +405,11 @@ function showScreen(id) {
     document.getElementById('main-menu').style.display = 'none';
     document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
     document.getElementById(id).style.display = 'flex';
+    updateBottomNav(id);
+
+    const qGems = document.getElementById('quests-gems-val');
+    const mGems = document.getElementById('menu-gems-val');
+    if (qGems && mGems) qGems.innerText = mGems.innerText;
 }
 
 function backToMenu() {
@@ -381,6 +420,7 @@ function backToMenu() {
     stopAllGames();
     document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
     document.getElementById('main-menu').style.display = 'flex';
+    updateBottomNav('main-menu');
     if (typeof updateGemsUI === 'function') updateGemsUI();
     if (typeof updateQuestsBadge === 'function') updateQuestsBadge();
     if (typeof syncDuelsAndPayouts === 'function') syncDuelsAndPayouts();
