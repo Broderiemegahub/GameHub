@@ -1,4 +1,120 @@
-// ==================== ШАХМАТЫ (БОТ 3 УРОВНЯ + НА ДВОИХ + ОНЛАЙН) ====================
+// ==================== ШАХМАТЫ (БОТ 3 УРОВНЯ + НА ДВОИХ + ОНЛАЙН + ELO) ====================
+function injectChessStyles() {
+    if (document.getElementById('chess-auto-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'chess-auto-styles';
+    style.textContent = `
+        #chess-screen .top-bar .btn { white-space: nowrap; }
+        .chess-board {
+            width: min(88vw, 360px);
+            height: min(88vw, 360px);
+            aspect-ratio: 1 / 1;
+            display: grid !important;
+            grid-template-columns: repeat(8, 1fr) !important;
+            grid-template-rows: repeat(8, 1fr) !important;
+            border: 2px solid var(--accent, #38bdf8);
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 0 22px rgba(56, 189, 248, 0.25);
+            margin: 6px auto;
+            user-select: none;
+            flex-shrink: 0;
+        }
+        .chess-cell {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: clamp(1.45rem, 6.2vw, 1.95rem);
+            cursor: pointer;
+            transition: background 0.12s;
+            overflow: hidden;
+        }
+        .chess-board.cboard_default .chess-cell.light { background: #1e293b; }
+        .chess-board.cboard_default .chess-cell.dark  { background: #0f172a; }
+
+        .chess-board.cboard_emerald { border-color: #4ade80; box-shadow: 0 0 22px rgba(74, 222, 128, 0.28); }
+        .chess-board.cboard_emerald .chess-cell.light { background: #2d6a4f; }
+        .chess-board.cboard_emerald .chess-cell.dark  { background: #1b4332; }
+
+        .chess-board.cboard_marble { border-color: #cbd5e1; box-shadow: 0 0 22px rgba(226, 232, 240, 0.25); }
+        .chess-board.cboard_marble .chess-cell.light { background: #475569; }
+        .chess-board.cboard_marble .chess-cell.dark  { background: #1e293b; }
+
+        .chess-board.cboard_gold { border-color: #fbbf24; box-shadow: 0 0 24px rgba(251, 191, 36, 0.35); }
+        .chess-board.cboard_gold .chess-cell.light { background: #78350f; }
+        .chess-board.cboard_gold .chess-cell.dark  { background: #271506; }
+
+        .chess-board.cboard_cyber { border-color: #e879f9; box-shadow: 0 0 24px rgba(232, 121, 249, 0.35); }
+        .chess-board.cboard_cyber .chess-cell.light { background: #3b0764; }
+        .chess-board.cboard_cyber .chess-cell.dark  { background: #140826; }
+
+        .chess-cell.selected { background: rgba(56, 189, 248, 0.45) !important; }
+        .chess-cell.last-move { box-shadow: inset 0 0 0 2px rgba(251, 191, 36, 0.65); }
+        .chess-cell.in-check { background: rgba(239, 68, 68, 0.6) !important; }
+
+        .chess-cell.valid-move::after {
+            content: '';
+            width: 28%;
+            height: 28%;
+            border-radius: 50%;
+            background: rgba(74, 222, 128, 0.85);
+            box-shadow: 0 0 8px #4ade80;
+            pointer-events: none;
+        }
+        .chess-cell.valid-capture::after {
+            content: '';
+            position: absolute;
+            inset: 3px;
+            border-radius: 50%;
+            border: 3px solid rgba(244, 63, 94, 0.9);
+            pointer-events: none;
+        }
+        .chess-piece-w {
+            position: relative;
+            color: #ffffff;
+            text-shadow: 0 0 8px rgba(56, 189, 248, 0.95), 0 2px 3px rgba(0,0,0,0.95);
+            line-height: 1;
+        }
+        .chess-piece-b {
+            position: relative;
+            color: #fb7185;
+            text-shadow: 0 0 8px rgba(244, 63, 94, 0.85), 0 2px 3px rgba(0,0,0,0.95);
+            line-height: 1;
+        }
+        .cacc_aura {
+            filter: drop-shadow(0 0 6px #38bdf8) drop-shadow(0 0 12px #e879f9);
+        }
+        .cacc_runes::before {
+            content: '';
+            position: absolute;
+            inset: -3px;
+            border-radius: 50%;
+            border: 1.5px dashed rgba(251, 191, 36, 0.8);
+            pointer-events: none;
+        }
+        .cacc_crown::after {
+            content: '👑';
+            position: absolute;
+            top: -9px;
+            right: -7px;
+            font-size: 0.62rem;
+            filter: drop-shadow(0 1px 2px #000);
+            pointer-events: none;
+        }
+        @keyframes capFlashAnim {
+            0%   { transform: scale(1.18); filter: brightness(2.2); }
+            100% { transform: scale(1); filter: brightness(1); }
+        }
+        .cap-flash-lightning { background: #38bdf8 !important; animation: capFlashAnim 0.35s ease-out; }
+        .cap-flash-fire      { background: #f97316 !important; animation: capFlashAnim 0.35s ease-out; }
+        .cap-flash-ice       { background: #bae6fd !important; animation: capFlashAnim 0.35s ease-out; }
+        .cap-flash-explosion { background: #4ade80 !important; animation: capFlashAnim 0.42s ease-out; }
+    `;
+    document.head.appendChild(style);
+}
+injectChessStyles();
+
 const CHESS_SYMBOLS = {
     K: '♔\uFE0E', Q: '♕\uFE0E', R: '♖\uFE0E', B: '♗\uFE0E', N: '♘\uFE0E', P: '♙\uFE0E',
     k: '♚\uFE0E', q: '♛\uFE0E', r: '♜\uFE0E', b: '♝\uFE0E', n: '♞\uFE0E', p: '♟\uFE0E'
@@ -71,6 +187,7 @@ function decodeChessBoard(str) {
 
 function openChess() {
     if (typeof isUserBanned !== 'undefined' && isUserBanned) return;
+    injectChessStyles();
     if (typeof activeDuel !== 'undefined' && activeDuel) {
         activeDuel = null;
         if (typeof updateDuelLiveBanner === 'function') updateDuelLiveBanner();
@@ -121,6 +238,7 @@ function configureChessTopControls(isOnline) {
 }
 
 function startNewChessGame() {
+    injectChessStyles();
     stopChess();
     configureChessTopControls(false);
 
@@ -133,7 +251,7 @@ function startNewChessGame() {
     chessState = {
         board: createInitialChessBoard(),
         turn: 'w',
-        mode: mode, // 'easy' | 'medium' | 'hard' | 'pvp'
+        mode: mode,
         myColor: 'w',
         selected: null,
         legalMoves: [],
@@ -153,6 +271,7 @@ function startNewChessGame() {
 
 // ==================== ОНЛАЙН-ШАХМАТЫ (ПОШАГОВАЯ ПАРТИЯ) ====================
 function startNewOnlineChess(duelObj) {
+    injectChessStyles();
     stopChess();
     configureChessTopControls(true);
     if (typeof updateDuelLiveBanner === 'function') updateDuelLiveBanner();
@@ -189,6 +308,7 @@ function startNewOnlineChess(duelObj) {
 }
 
 async function openOnlineChessMatch(duelId) {
+    injectChessStyles();
     const baseUrl = FIREBASE_URL.replace(/\/+$/, '');
     try {
         const res = await fetch(`${baseUrl}/duels/${duelId}.json?t=${Date.now()}`, { cache: 'no-store' });
@@ -201,7 +321,6 @@ async function openOnlineChessMatch(duelId) {
         const isCreator = duel.fromId === myPlayerId;
         const myColor = isCreator ? 'w' : 'b';
 
-        // Если соперник заходит в новый вызов впервые — списываем его ставку
         if (!isCreator && duel.status === 'chess_active' && !duel.acceptedByOpponent) {
             const bet = Number(duel.bet) || 0;
             if (bet > 0) {
@@ -265,13 +384,11 @@ async function openOnlineChessMatch(duelId) {
         renderChessBoard();
         updateChessStatus();
 
-        // Если партия уже закончилась, пока нас не было — показываем итог
         if (duel.status === 'finished') {
             showFinishedOnlineChessResult(duel);
             return;
         }
 
-        // Фоновый опрос хода соперника каждые 4 секунды
         chessOnlinePollTimer = setInterval(pollOnlineChessState, 4000);
     } catch {
         alert('Ошибка загрузки партии!');
@@ -754,7 +871,6 @@ async function executeChessMove(move, promoChoice = 'q') {
     const nextLegal = getAllLegalMoves(chessState, chessState.turn);
     const inCheck = isKingInCheck(chessState.board, chessState.turn);
 
-    // Если это онлайн-шахматы — отправляем ход в Firebase
     if (chessState.mode === 'online' && activeDuel) {
         await pushOnlineChessMove(nextLegal.length === 0, inCheck);
         return;
@@ -789,7 +905,6 @@ async function pushOnlineChessMove(isGameEnd, isCheck) {
     const baseUrl = FIREBASE_URL.replace(/\/+$/, '');
     const duel = activeDuel;
 
-    // Если это самый первый ход создателя вызова — списываем ставку и создаём запись
     if (duel.isFirstMove) {
         const bet = Number(duel.bet) || 0;
         if (bet > 0) {
@@ -1038,6 +1153,8 @@ function handleChessGameEnd(isCheckmate) {
     const badgeEl = document.getElementById('chess-res-badge');
     if (!overlay || !titleEl) return;
 
+    if (typeof trackQuestEvent === 'function') trackQuestEvent('play_any', 1);
+
     const winner = chessState.turn === 'w' ? 'b' : 'w';
     const vip = typeof isVipUser === 'function' && isVipUser();
     const mult = vip && typeof VIP_GEM_MULT !== 'undefined' ? VIP_GEM_MULT : 1;
@@ -1058,8 +1175,12 @@ function handleChessGameEnd(isCheckmate) {
         badgeEl.innerText = 'Режим на 2 игроков';
     } else if (winner === 'w') {
         const baseReward = chessState.mode === 'hard' ? 50 : chessState.mode === 'medium' ? 30 : 15;
+        const eloGain = chessState.mode === 'hard' ? 50 : chessState.mode === 'medium' ? 30 : 15;
         const shownReward = baseReward * mult;
+
         if (typeof addGems === 'function') addGems(baseReward);
+        const eloRes = typeof addChessElo === 'function' ? addChessElo(eloGain) : null;
+        if (typeof trackQuestEvent === 'function') trackQuestEvent('chess_win', 1);
 
         sfxVictory();
         doVibrate([50, 30, 90]);
@@ -1070,7 +1191,8 @@ function handleChessGameEnd(isCheckmate) {
         titleEl.innerText = '👑 ШАХ И МАТ! ПОБЕДА';
         titleEl.style.color = '#4ade80';
         subEl.innerText = `Ты обыграл бота (${diffNames[chessState.mode]})!`;
-        badgeEl.innerText = `Награда: +${shownReward} 💎${vip ? ' (👑 VIP ×2)' : ''}`;
+        const eloText = eloRes ? ` • +${eloRes.gain} ELO (${eloRes.newElo})` : '';
+        badgeEl.innerText = `+${shownReward} 💎${vip ? ' (👑 VIP ×2)' : ''}${eloText}`;
     } else {
         sfxExplosion();
         triggerShake(true);
@@ -1078,7 +1200,7 @@ function handleChessGameEnd(isCheckmate) {
         titleEl.innerText = '💀 ТЕБЕ ПОСТАВИЛИ МАТ';
         titleEl.style.color = '#ef4444';
         subEl.innerText = 'Попробуй ещё раз или смени тактику!';
-        badgeEl.innerText = 'Поражение';
+        badgeEl.innerText = 'Рейтинг ELO не изменён';
     }
 
     overlay.classList.add('active');
@@ -1125,10 +1247,10 @@ function updateChessStatus() {
 }
 
 function renderChessBoard() {
+    injectChessStyles();
     const boardEl = document.getElementById('chess-board');
     if (!boardEl || !chessState) return;
 
-    // Применяем купленный скин доски
     const boardSkin = typeof getEquippedChessBoard === 'function' ? getEquippedChessBoard() : 'cboard_default';
     boardEl.className = 'chess-board ' + boardSkin;
     boardEl.innerHTML = '';
