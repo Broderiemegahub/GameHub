@@ -284,6 +284,7 @@ function updateGemsUI() {
     if (mEl) mEl.innerText = val;
     if (sEl) sEl.innerText = val;
     updateDailyBonusUI();
+    const qEl = document.getElementById('quests-gems-val'); if (qEl) qEl.innerText = val;
 }
 
 function openShop(tab = 'mines') {
