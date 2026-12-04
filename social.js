@@ -1,4 +1,4 @@
-// ==================== СИСТЕМА БАНА, РЕКОРДЫ, ELO И АДМИН-ПАНЕЛЬ ====================
+// ==================== СИСТЕМА БАНА, СЕЗОНЫ, РЕКОРДЫ И АДМИН-ПАНЕЛЬ ====================
 function getLocalBan() {
     migrateLegacyKey('gameHubBanned');
     try {
@@ -127,32 +127,348 @@ document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') checkBanStatus();
 });
 
+// ==================== ЕЖЕНЕДЕЛЬНЫЕ СЕЗОНЫ В ЛИДЕРАХ ====================
+const SEASON_PRIZES = [300, 150, 75]; // Призы за 1, 2 и 3 места в каждом режиме
+const SEASON_GAMES = [
+    { id: 'mines',  label: '💣 Сапёр' },
+    { id: 'tetris', label: '🧱 Тетрис' },
+    { id: 'zlab',   label: '🧪 Зомби-Лаба' },
+    { id: 'aim',    label: '🎯 Cyber Aim' },
+    { id: 'chess',  label: '♟️ Шахматы' }
+];
+const SEASON_EPOCH_MS = Date.UTC(2026, 10, 30, 0, 0, 0) - 3 * 3600000; // Точка отсчёта: 30.11.2026 00:00 МСК
+let seasonCountdownTimer = null;
+let isRollingSeason = false;
+
+function getCurrentSeasonInfo() {
+    const mskOffset = 3 * 3600000;
+    const mskNow = new Date(Date.now() + mskOffset);
+    const day = mskNow.getUTCDay(); // 0 = Вс, 1 = Пн
+    const diffToMonday = day === 0 ? -6 : 1 - day;
+    const mondayMsk = new Date(Date.UTC(
+        mskNow.getUTCFullYear(),
+        mskNow.getUTCMonth(),
+        mskNow.getUTCDate() + diffToMonday,
+        0, 0, 0
+    ));
+    const startTs = mondayMsk.getTime() - mskOffset;
+    const endTs = startTs + 7 * 86400000;
+    const id = `${mondayMsk.getUTCFullYear()}-${String(mondayMsk.getUTCMonth() + 1).padStart(2, '0')}-${String(mondayMsk.getUTCDate()).padStart(2, '0')}`;
+    const number = Math.max(1, Math.floor((startTs - SEASON_EPOCH_MS) / (7 * 86400000)) + 1);
+    return { id, number, startTs, endTs };
+}
+
+function updateSeasonBannerUI() {
+    const info = getCurrentSeasonInfo();
+    const titleEl = document.getElementById('lb-season-title');
+    const timerEl = document.getElementById('lb-season-timer');
+    if (titleEl) titleEl.innerText = `🏆 СЕЗОН #${info.number}`;
+    if (timerEl) {
+        const diff = Math.max(0, info.endTs - Date.now());
+        const d = Math.floor(diff / 86400000);
+        const h = Math.floor((diff % 86400000) / 3600000);
+        const m = Math.floor((diff % 3600000) / 60000);
+        timerEl.innerText = `⏳ До конца: ${d}д ${h}ч ${m}м`;
+    }
+}
+
+function openSeasonInfoModal() {
+    sfxClick();
+    const info = getCurrentSeasonInfo();
+    let modal = document.getElementById('season-info-modal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'season-info-modal';
+        modal.className = 'modal-overlay';
+        modal.innerHTML = `
+            <div class="victory-card" style="border-color:#fbbf24; max-width:355px; padding:16px;">
+                <div style="font-size:2.2rem; line-height:1;">🏆</div>
+                <div id="sinfo-title" class="victory-title" style="color:#fbbf24; font-size:1.25rem;">СЕЗОН #1</div>
+                <div class="victory-sub" style="color:#cbd5e1; font-size:0.8rem;">Итоги подводятся каждый понедельник в 00:00 (МСК). Таблица обновляется, а призёры получают кристаллы!</div>
+                <div style="background:rgba(15,23,42,0.88); border:1px solid rgba(251,191,36,0.35); border-radius:12px; padding:10px; width:100%; text-align:left; font-size:0.8rem; margin:8px 0;">
+                    <div style="color:#fbbf24; font-weight:800; margin-bottom:6px;">Призы в каждом из 5 режимов:</div>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>🥇 1 место</span><b style="color:#4ade80;">+300 💎</b></div>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>🥈 2 место</span><b style="color:#38bdf8;">+150 💎</b></div>
+                    <div style="display:flex; justify-content:space-between;"><span>🥉 3 место</span><b style="color:#e879f9;">+75 💎</b></div>
+                    <div style="font-size:0.7rem; color:#94a3b8; margin-top:6px;">* Если занять призовые места сразу в нескольких играх, награды суммируются!</div>
+                </div>
+                <button class="btn btn-sm" style="width:100%;" onclick="sfxClick(); document.getElementById('season-info-modal').classList.remove('active');">ПОНЯТНО</button>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+    const tEl = document.getElementById('sinfo-title');
+    if (tEl) tEl.innerText = `ЕЖЕНЕДЕЛЬНЫЙ СЕЗОН #${info.number}`;
+    modal.classList.add('active');
+}
+
+async function checkAndRolloverSeason() {
+    if (isRollingSeason) return;
+    const baseUrl = FIREBASE_URL.replace(/\/+$/, '');
+    if (!baseUrl.startsWith('http')) return;
+
+    isRollingSeason = true;
+    const current = getCurrentSeasonInfo();
+
+    try {
+        const ts = Date.now();
+        const metaRes = await fetch(`${baseUrl}/season_meta.json?t=${ts}`, { cache: 'no-store' });
+        const meta = await metaRes.json();
+
+        if (!meta || !meta.activeSeasonId) {
+            await fetch(`${baseUrl}/season_meta.json`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    activeSeasonId: current.id,
+                    seasonNumber: current.number,
+                    startedAt: current.startTs
+                })
+            });
+            isRollingSeason = false;
+            return;
+        }
+
+        if (meta.activeSeasonId !== current.id) {
+            const oldSeasonId = meta.activeSeasonId;
+            const oldSeasonNum = Number(meta.seasonNumber) || Math.max(1, current.number - 1);
+
+            const archCheckRes = await fetch(`${baseUrl}/season_archive/${encodeURIComponent(oldSeasonId)}/closedAt.json?t=${ts}`, { cache: 'no-store' });
+            const alreadyArchived = await archCheckRes.json();
+
+            if (!alreadyArchived) {
+                const [lbRes, banRes] = await Promise.all([
+                    fetch(`${baseUrl}/leaderboard.json?t=${ts}`, { cache: 'no-store' }),
+                    fetch(`${baseUrl}/banned.json?t=${ts}`, { cache: 'no-store' })
+                ]);
+                const lbData = (await lbRes.json()) || {};
+                const bannedMap = (await banRes.json()) || {};
+
+                const winnersByGame = {};
+                const rewardsMap = {};
+
+                SEASON_GAMES.forEach(g => {
+                    const raw = lbData[g.id] || {};
+                    let list = Object.entries(raw)
+                        .filter(([id, item]) => item && !(bannedMap[id] && bannedMap[id].banned) && (Number(item.val) || 0) > 0)
+                        .map(([id, item]) => ({
+                            id,
+                            name: item.name || 'Игрок',
+                            val: Number(item.val) || 0
+                        }));
+
+                    if (g.id === 'mines') list.sort((a, b) => a.val - b.val);
+                    else list.sort((a, b) => b.val - a.val);
+
+                    const top3 = list.slice(0, 3);
+                    winnersByGame[g.id] = top3;
+
+                    top3.forEach((entry, rankIdx) => {
+                        const prize = SEASON_PRIZES[rankIdx] || 0;
+                        if (prize <= 0) return;
+                        if (!rewardsMap[entry.id]) {
+                            rewardsMap[entry.id] = {
+                                totalGems: 0,
+                                items: [],
+                                claimed: false
+                            };
+                        }
+                        rewardsMap[entry.id].totalGems += prize;
+                        rewardsMap[entry.id].items.push({
+                            gameId: g.id,
+                            gameLabel: g.label,
+                            rank: rankIdx + 1,
+                            gems: prize
+                        });
+                    });
+                });
+
+                await fetch(`${baseUrl}/season_archive/${encodeURIComponent(oldSeasonId)}.json`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        seasonId: oldSeasonId,
+                        seasonNumber: oldSeasonNum,
+                        closedAt: Date.now(),
+                        winners: winnersByGame,
+                        rewards: rewardsMap
+                    })
+                });
+            }
+
+            await Promise.all([
+                fetch(`${baseUrl}/season_meta.json`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        activeSeasonId: current.id,
+                        seasonNumber: current.number,
+                        startedAt: current.startTs
+                    })
+                }),
+                fetch(`${baseUrl}/leaderboard.json`, { method: 'DELETE' })
+            ]);
+        }
+    } catch {}
+    isRollingSeason = false;
+}
+
+async function checkPendingSeasonRewards() {
+    if (isUserBanned) return;
+    const baseUrl = FIREBASE_URL.replace(/\/+$/, '');
+    if (!baseUrl.startsWith('http')) return;
+
+    try {
+        const ts = Date.now();
+        const archRes = await fetch(`${baseUrl}/season_archive.json?t=${ts}`, { cache: 'no-store' });
+        const archive = await archRes.json();
+        if (!archive || typeof archive !== 'object') return;
+
+        for (const [seasonId, sData] of Object.entries(archive)) {
+            const myReward = sData?.rewards?.[myPlayerId];
+            if (myReward && !myReward.claimed && Number(myReward.totalGems) > 0) {
+                showSeasonRewardModal(seasonId, Number(sData.seasonNumber) || 1, myReward);
+                break;
+            }
+        }
+    } catch {}
+}
+
+function showSeasonRewardModal(seasonId, seasonNumber, rewardObj) {
+    if (document.getElementById('season-reward-modal')?.classList.contains('active')) return;
+
+    let modal = document.getElementById('season-reward-modal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'season-reward-modal';
+        modal.className = 'modal-overlay';
+        modal.innerHTML = `
+            <div class="victory-rays"></div>
+            <div class="victory-card" style="border-color:#fbbf24; max-width:355px; padding:16px;">
+                <div class="victory-trophy">🏆</div>
+                <div id="srew-title" class="victory-title" style="color:#fbbf24; font-size:1.3rem;">ИТОГИ СЕЗОНА!</div>
+                <div class="victory-sub" style="color:#fde68a;">Поздравляем! Ты вошёл в Топ-3 недели:</div>
+                <div id="srew-list" style="background:rgba(15,23,42,0.9); border:1px solid rgba(251,191,36,0.35); border-radius:10px; padding:9px 11px; width:100%; text-align:left; font-size:0.8rem; margin:8px 0;"></div>
+                <button id="srew-claim-btn" class="btn btn-green" style="width:100%;">🎁 ЗАБРАТЬ НАГРАДУ</button>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+
+    document.getElementById('srew-title').innerText = `🏆 ИТОГИ СЕЗОНА #${seasonNumber}`;
+    const medals = ['🥇', '🥈', '🥉'];
+    const items = Array.isArray(rewardObj.items) ? rewardObj.items : [];
+    document.getElementById('srew-list').innerHTML = items.map(it =>
+        `<div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>${medals[it.rank - 1] || '🏅'} ${it.gameLabel} (#${it.rank})</span><b style="color:#4ade80;">+${it.gems} 💎</b></div>`
+    ).join('');
+
+    const total = Number(rewardObj.totalGems) || 0;
+    const btn = document.getElementById('srew-claim-btn');
+    btn.disabled = false;
+    btn.innerText = `🎁 ЗАБРАТЬ +${total} 💎`;
+    btn.onclick = () => claimSeasonReward(seasonId, total);
+
+    modal.classList.add('active');
+    sfxVictory();
+    spawnConfettiCannon(true);
+    spawnConfettiCannon(false);
+}
+
+async function claimSeasonReward(seasonId, totalGems) {
+    const btn = document.getElementById('srew-claim-btn');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerText = '⏳ Начисляем...';
+    }
+    sfxClick();
+
+    const baseUrl = FIREBASE_URL.replace(/\/+$/, '');
+    try {
+        await fetch(`${baseUrl}/season_archive/${encodeURIComponent(seasonId)}/rewards/${myPlayerId}/claimed.json`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(true)
+        });
+    } catch {}
+
+    if (typeof addGems === 'function') {
+        addGems(totalGems, 'Награда сезона');
+    }
+
+    doVibrate([50, 30, 100]);
+    const modal = document.getElementById('season-reward-modal');
+    if (modal) modal.classList.remove('active');
+}
+
 // ==================== РЕКОРДЫ, ШАХМАТНОЕ ELO И ТАБЛИЦА ЛИДЕРОВ ====================
 let hubRecords = loadHubRecords();
 let currentLbTab = 'mines';
 
-function loadHubRecords() {
-    migrateLegacyKey('gameHubRecords');
-    let data = { mines: null, tetris: 0, zlab: 0, aim: 0, chess: 0 };
-    try {
-        const raw = localStorage.getItem(userKey('gameHubRecords'));
-        if (raw) data = { ...data, ...JSON.parse(raw) };
-    } catch {}
+function getZLabCurrentTotal() {
     try {
         const zSave = JSON.parse(localStorage.getItem(userKey('zombieLabSave')) || 'null');
-        if (zSave && zSave.total > data.zlab) data.zlab = Math.floor(zSave.total);
+        return zSave && zSave.total ? Math.floor(Number(zSave.total) || 0) : 0;
+    } catch { return 0; }
+}
+
+function normalizeRecordsForCurrentSeason(rawData) {
+    const currentSeason = getCurrentSeasonInfo().id;
+    const zTotalNow = getZLabCurrentTotal();
+
+    const prevAll = rawData?.allTime || {};
+    const allTime = {
+        mines: prevAll.mines ?? rawData?.mines ?? null,
+        tetris: Math.max(Number(prevAll.tetris) || 0, Number(rawData?.tetris) || 0),
+        zlab: Math.max(Number(prevAll.zlab) || 0, Number(rawData?.zlab) || 0, zTotalNow),
+        aim: Math.max(Number(prevAll.aim) || 0, Number(rawData?.aim) || 0),
+        chess: Math.max(Number(prevAll.chess) || 0, Number(rawData?.chess) || 0)
+    };
+    if (rawData?.mines && (!allTime.mines || rawData.mines < allTime.mines)) {
+        allTime.mines = rawData.mines;
+    }
+
+    // Если наступил новый еженедельный сезон — сбрасываем сезонные очки, сохраняя allTime
+    if (rawData?.seasonId !== currentSeason) {
+        const fresh = {
+            seasonId: currentSeason,
+            mines: null,
+            tetris: 0,
+            zlab: 0,
+            zlabBase: zTotalNow,
+            aim: 0,
+            chess: 0,
+            allTime
+        };
+        try { localStorage.setItem(userKey('gameHubRecords'), JSON.stringify(fresh)); } catch {}
+        return fresh;
+    }
+
+    const zBase = Number(rawData?.zlabBase) || 0;
+    const seasonalZ = Math.max(0, zTotalNow - zBase);
+    return {
+        seasonId: currentSeason,
+        mines: rawData?.mines ?? null,
+        tetris: Number(rawData?.tetris) || 0,
+        zlab: Math.max(Number(rawData?.zlab) || 0, seasonalZ),
+        zlabBase: zBase,
+        aim: Number(rawData?.aim) || 0,
+        chess: Number(rawData?.chess) || 0,
+        allTime
+    };
+}
+
+function loadHubRecords() {
+    migrateLegacyKey('gameHubRecords');
+    let parsed = {};
+    try {
+        const raw = localStorage.getItem(userKey('gameHubRecords'));
+        if (raw) parsed = JSON.parse(raw) || {};
     } catch {}
-    return data;
+    return normalizeRecordsForCurrentSeason(parsed);
 }
 
 function applyRemoteRecords(remoteRecs) {
-    hubRecords = {
-        mines: remoteRecs.mines ?? null,
-        tetris: Number(remoteRecs.tetris) || 0,
-        zlab: Number(remoteRecs.zlab) || 0,
-        aim: Number(remoteRecs.aim) || 0,
-        chess: Number(remoteRecs.chess) || 0
-    };
+    hubRecords = normalizeRecordsForCurrentSeason(remoteRecs || {});
     try { localStorage.setItem(userKey('gameHubRecords'), JSON.stringify(hubRecords)); } catch {}
 }
 
@@ -183,25 +499,32 @@ function pushScoreToCloud(game, val) {
     }).catch(() => {});
 }
 
-function syncExistingRecords() {
+async function syncExistingRecords() {
     if (isUserBanned) return;
+    await checkAndRolloverSeason();
+    hubRecords = normalizeRecordsForCurrentSeason(hubRecords);
     initTgProfile();
     if (hubRecords.mines !== null && hubRecords.mines > 0) pushScoreToCloud('mines', hubRecords.mines);
     if (hubRecords.tetris > 0) pushScoreToCloud('tetris', hubRecords.tetris);
     if (hubRecords.zlab > 0) pushScoreToCloud('zlab', hubRecords.zlab);
     if (hubRecords.aim > 0) pushScoreToCloud('aim', hubRecords.aim);
     if (hubRecords.chess > 0) pushScoreToCloud('chess', hubRecords.chess);
+    checkPendingSeasonRewards();
 }
-setTimeout(syncExistingRecords, 2500);
+setTimeout(syncExistingRecords, 2200);
 
 function addChessElo(gain) {
     if (isUserBanned) return null;
+    hubRecords = normalizeRecordsForCurrentSeason(hubRecords);
     const add = Math.max(1, Math.round(Number(gain) || 0));
     const current = Number(hubRecords.chess) || 0;
     const baseElo = current > 0 ? current : 1000;
     const newElo = baseElo + add;
 
     hubRecords.chess = newElo;
+    if (!hubRecords.allTime) hubRecords.allTime = {};
+    hubRecords.allTime.chess = Math.max(Number(hubRecords.allTime.chess) || 0, newElo);
+
     saveHubRecords();
     pushScoreToCloud('chess', newElo);
     return { newElo, gain: add };
@@ -209,21 +532,33 @@ function addChessElo(gain) {
 
 function updateRecord(game, val) {
     if (isUserBanned) return false;
+    hubRecords = normalizeRecordsForCurrentSeason(hubRecords);
+    if (!hubRecords.allTime) hubRecords.allTime = {};
+
     if (game === 'mines') {
-        if (val > 0 && (hubRecords.mines === null || val < hubRecords.mines)) {
-            hubRecords.mines = val; saveHubRecords(); pushScoreToCloud('mines', val); return true;
+        if (val > 0) {
+            if (!hubRecords.allTime.mines || val < hubRecords.allTime.mines) hubRecords.allTime.mines = val;
+            if (hubRecords.mines === null || val < hubRecords.mines) {
+                hubRecords.mines = val; saveHubRecords(); pushScoreToCloud('mines', val); return true;
+            }
         }
     } else if (game === 'tetris') {
+        if (val > (hubRecords.allTime.tetris || 0)) hubRecords.allTime.tetris = val;
         if (val > hubRecords.tetris) {
             hubRecords.tetris = val; saveHubRecords(); pushScoreToCloud('tetris', val); return true;
         }
     } else if (game === 'zlab') {
-        if (val > hubRecords.zlab) {
-            hubRecords.zlab = Math.floor(val); saveHubRecords(); pushScoreToCloud('zlab', hubRecords.zlab); return true;
+        const totalFloor = Math.floor(val);
+        if (totalFloor > (hubRecords.allTime.zlab || 0)) hubRecords.allTime.zlab = totalFloor;
+        const seasonalVal = Math.max(0, totalFloor - (Number(hubRecords.zlabBase) || 0));
+        if (seasonalVal > hubRecords.zlab) {
+            hubRecords.zlab = seasonalVal; saveHubRecords(); pushScoreToCloud('zlab', hubRecords.zlab); return true;
         }
     } else if (game === 'aim') {
-        if (val > (hubRecords.aim || 0)) {
-            hubRecords.aim = Math.floor(val); saveHubRecords(); pushScoreToCloud('aim', hubRecords.aim); return true;
+        const aimFloor = Math.floor(val);
+        if (aimFloor > (hubRecords.allTime.aim || 0)) hubRecords.allTime.aim = aimFloor;
+        if (aimFloor > (hubRecords.aim || 0)) {
+            hubRecords.aim = aimFloor; saveHubRecords(); pushScoreToCloud('aim', hubRecords.aim); return true;
         }
     }
     return false;
@@ -240,6 +575,9 @@ function formatCompact(n) {
 function openLeaderboard(tab = 'mines') {
     if (isUserBanned) return;
     showScreen('leaderboard-screen');
+    updateSeasonBannerUI();
+    if (seasonCountdownTimer) clearInterval(seasonCountdownTimer);
+    seasonCountdownTimer = setInterval(updateSeasonBannerUI, 15000);
     switchLbTab(tab, true);
 }
 
@@ -255,7 +593,10 @@ async function switchLbTab(tab, silent = false) {
     const summaryEl = document.getElementById('lb-my-summary');
     const shareBtn = document.getElementById('lb-share-btn');
 
-    listEl.innerHTML = `<div style="text-align:center; color:#94a3b8; padding:20px; font-size:0.9rem;">⏳ Загружаем топ игроков...</div>`;
+    listEl.innerHTML = `<div style="text-align:center; color:#94a3b8; padding:20px; font-size:0.9rem;">⏳ Загружаем топ сезона...</div>`;
+
+    await checkAndRolloverSeason();
+    hubRecords = normalizeRecordsForCurrentSeason(hubRecords);
 
     let list = [];
     let bannedMap = {};
@@ -318,6 +659,7 @@ async function switchLbTab(tab, silent = false) {
 
     list = list.slice(0, 20);
 
+    const sNum = getCurrentSeasonInfo().number;
     const meEntry = list.find(x => x.isMe);
     if (meEntry) {
         const myRank = list.indexOf(meEntry) + 1;
@@ -326,22 +668,23 @@ async function switchLbTab(tab, silent = false) {
                       : tab === 'aim' ? `${meEntry.val} pts`
                       : tab === 'chess' ? `${meEntry.val} ELO`
                       : `${formatCompact(meEntry.val)} 🧪`;
-        summaryEl.innerHTML = `<span>Твоё место: #${myRank}</span><span>${tab === 'chess' ? 'Рейтинг' : 'Рекорд'}: ${valText}</span>`;
+        const prizeHint = myRank <= 3 ? ` (🎁 +${SEASON_PRIZES[myRank - 1]}💎)` : '';
+        summaryEl.innerHTML = `<span>Место: #${myRank}${prizeHint}</span><span>${tab === 'chess' ? 'Рейтинг' : 'Сезон'}: ${valText}</span>`;
 
-        const shareText = tab === 'mines' ? `💣 Мой рекорд в Сапёре (Game Hub) — ${meEntry.val} сек (#${myRank} в топе)! Попробуй побить!`
-                        : tab === 'tetris' ? `🧱 Мой рекорд в Тетрисе (Game Hub) — ${meEntry.val} очков (#${myRank} в топе)! Сможешь больше?`
-                        : tab === 'aim' ? `🎯 Мой рекорд в Cyber Aim (Game Hub) — ${meEntry.val} очков (#${myRank} в топе)! Попробуй перестрелять!`
-                        : tab === 'chess' ? `♟️ Мой рейтинг в Шахматах (Game Hub) — ${meEntry.val} ELO (#${myRank} в топе)! Залетай сыграть!`
-                        : `🧪 Я нафармил ${formatCompact(meEntry.val)} мутагена в Зомби-Лабе (#${myRank} в топе)! Залетай!`;
+        const shareText = tab === 'mines' ? `💣 Мой результат в Сапёре (Сезон #${sNum}) — ${meEntry.val} сек (#${myRank} в топе)! Попробуй побить!`
+                        : tab === 'tetris' ? `🧱 Мой результат в Тетрисе (Сезон #${sNum}) — ${meEntry.val} очков (#${myRank} в топе)! Сможешь больше?`
+                        : tab === 'aim' ? `🎯 Мой результат в Cyber Aim (Сезон #${sNum}) — ${meEntry.val} очков (#${myRank} в топе)! Попробуй перестрелять!`
+                        : tab === 'chess' ? `♟️ Мой рейтинг в Шахматах (Сезон #${sNum}) — ${meEntry.val} ELO (#${myRank} в топе)! Залетай сыграть!`
+                        : `🧪 Я нафармил ${formatCompact(meEntry.val)} мутагена в Зомби-Лабе (Сезон #${sNum}, #${myRank} в топе)! Залетай!`;
         shareBtn.onclick = () => { sfxClick(); shareGameScore(shareText); };
     } else {
-        summaryEl.innerHTML = `<span>Ты ещё не в топе</span><span>${tab === 'chess' ? 'Обыграй бота в Шахматы!' : 'Сыграй катку!'}</span>`;
-        shareBtn.onclick = () => { sfxClick(); shareGameScore('🎮 Залетай в Game Hub — тут Сапёр, Тетрис, Маджонг, Зомби-Лаба, Cyber Aim и Шахматы!'); };
+        summaryEl.innerHTML = `<span>Ты ещё не в топе сезона</span><span>${tab === 'chess' ? 'Обыграй бота в Шахматы!' : 'Сыграй катку!'}</span>`;
+        shareBtn.onclick = () => { sfxClick(); shareGameScore(`🎮 Залетай в Сезон #${sNum} Game Hub — призы Топ-3 каждую неделю!`); };
     }
 
     listEl.innerHTML = '';
     if (list.length === 0) {
-        listEl.innerHTML = `<div style="text-align:center; color:#94a3b8; padding:20px; font-size:0.88rem;">Пока пусто — стань первым в этом режиме!</div>`;
+        listEl.innerHTML = `<div style="text-align:center; color:#94a3b8; padding:20px; font-size:0.88rem;">В этом сезоне пока пусто — стань первым и забери 300 💎!</div>`;
         return;
     }
 
@@ -361,8 +704,8 @@ async function switchLbTab(tab, silent = false) {
         const badgeHtml = item.badge ? ` <span class="lb-badge-tag">${item.badge}</span>` : '';
         const displayName = (item.isMe ? `${item.name} (Вы)` : item.name) + vipBadgeHtml + badgeHtml;
         row.innerHTML = `<div class="lb-left"><div class="lb-rank">${rankStr}</div><div style="min-width:0;"><div class="lb-name">${displayName}</div><div class="lb-tag">${item.tag}</div></div></div><div class="lb-score">${scoreStr}</div>`;
-      row.style.cursor = 'pointer';
-row.onclick = () => { if (typeof openPlayerStatsModal === 'function') openPlayerStatsModal(item.id, item); };
+        row.style.cursor = 'pointer';
+        row.onclick = () => { if (typeof openPlayerStatsModal === 'function') openPlayerStatsModal(item.id, item); };
         listEl.appendChild(row);
     });
 }
@@ -409,7 +752,8 @@ function openAdminPanel() {
 
     sfxClick();
     showScreen('admin-screen');
-    document.getElementById('admin-my-id').innerText = `Твой ID: ${myPlayerId} • Курс: 1₽ = ${GEM_RATE_RUB}💎`;
+    const sInfo = getCurrentSeasonInfo();
+    document.getElementById('admin-my-id').innerText = `Сезон #${sInfo.number} • Твой ID: ${myPlayerId}`;
     renderAdminList();
 }
 
@@ -690,7 +1034,7 @@ async function adminResetPlayer(playerId, name) {
     ]).catch(() => {});
 
     if (playerId === myPlayerId) {
-        hubRecords = { mines: null, tetris: 0, zlab: 0, aim: 0, chess: 0 };
+        hubRecords = normalizeRecordsForCurrentSeason({ seasonId: getCurrentSeasonInfo().id, zlabBase: getZLabCurrentTotal() });
         saveHubRecords();
     }
     sfxPop();
