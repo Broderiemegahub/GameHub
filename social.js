@@ -361,6 +361,8 @@ async function switchLbTab(tab, silent = false) {
         const badgeHtml = item.badge ? ` <span class="lb-badge-tag">${item.badge}</span>` : '';
         const displayName = (item.isMe ? `${item.name} (Вы)` : item.name) + vipBadgeHtml + badgeHtml;
         row.innerHTML = `<div class="lb-left"><div class="lb-rank">${rankStr}</div><div style="min-width:0;"><div class="lb-name">${displayName}</div><div class="lb-tag">${item.tag}</div></div></div><div class="lb-score">${scoreStr}</div>`;
+      row.style.cursor = 'pointer';
+row.onclick = () => { if (typeof openPlayerStatsModal === 'function') openPlayerStatsModal(item.id, item); };
         listEl.appendChild(row);
     });
 }
