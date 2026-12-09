@@ -289,7 +289,14 @@
             <h1 class="hub-title">GAME HUB</h1>
             <button id="update-badge" class="update-badge" onclick="sfxClick(); openUpdateModal()">v4.1</button>
         </div>
-
+        <div id="daily-challenge-banner" class="daily-challenge-banner" onclick="openDailyChallengeModal()">
+    <div style="min-width:0; text-align:left;">
+        <div id="dc-banner-title" style="font-size:0.82rem; font-weight:900; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">🔥 Челлендж дня</div>
+        <div id="dc-banner-sub" style="font-size:0.68rem; color:#fed7aa; font-weight:700;">Общий Seed • Попыток: 2/2</div>
+    </div>
+    <div id="dc-banner-pill" class="dc-pill-btn">▶ +10 💎</div>
+</div>
+        
         <!-- СЕТКА ИГР 2x3 С ИКОНКАМИ -->
         <div class="games-grid-2x3">
             <button class="game-tile" style="--tile-color:#38bdf8;" onclick="sfxClick(); showScreen('mines-screen'); initMines();">
@@ -892,10 +899,11 @@
 
     <script>
         const v = Date.now();
-        [
-            'core.js', 'audio.js', 'fx.js', 'shop.js', 'social.js', 'duels.js',
-            'zlab.js', 'mines.js', 'tetris.js', 'mahjong.js', 'aim.js', 'chess.js', 'quests.js', 'profile.js' , 'i18n.js'
-        ].forEach(file => {
+       [
+    'core.js', 'audio.js', 'fx.js', 'shop.js', 'social.js', 'duels.js',
+    'zlab.js', 'mines.js', 'tetris.js', 'mahjong.js', 'aim.js', 'chess.js',
+    'quests.js', 'profile.js', 'i18n.js', 'challenge.js'
+].forEach(file => {
             document.write(`<script src="${file}?v=${v}"><\/script>`);
         });
     </script>
