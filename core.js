@@ -396,6 +396,7 @@ function stopAllGames() {
     if (typeof stopAim === 'function') stopAim();
     if (typeof stopChess === 'function') stopChess();
     if (typeof stopQuests === 'function') stopQuests();
+    if (typeof stopDailyChallenge === 'function') stopDailyChallenge();
 }
 
 function showScreen(id) {
